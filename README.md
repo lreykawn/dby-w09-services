@@ -109,9 +109,9 @@ dby-selfcheck --full --sound     # 同时打开播放流（写静音数据，功
 ## 打包与部署
 
 ```bash
-./tools/mk-bundle.sh --refresh --host root@192.168.1.50   # 先从设备抓取定制层
+./tools/mk-bundle.sh --refresh --host root@192.168.1.X   # 先从设备抓取定制层
 ./tools/mk-bundle.sh                                     # 生成 dist/dby-setup.run
-scp dist/dby-setup.run root@192.168.1.50:/root/ && ssh root@192.168.1.50 'sh /root/dby-setup.run'
+scp dist/dby-setup.run root@192.168.1.X:/root/ && ssh root@192.168.1.X 'sh /root/dby-setup.run'
 ```
 
 产物是自解压 shell 脚本：脚本本体、`__DBY_PAYLOAD_BELOW__` 标记与一段 `tar.gz`。设备上执行时按字节偏移切出载荷，解压到临时目录，再以 `--bundle` 参数递归调用自身。目标机不需要网络、git 或 Python。
@@ -176,12 +176,7 @@ dby-selfcheck --full                     # 功能层是否可用
 
 ## 许可
 
-本仓库按 GPL-2.0-only 发布，全文见 [`LICENSE`](LICENSE)。`BSD-3-Clause-Clear.txt` 对应内核补丁 `0006` 涉及的 `ath11k` 文件，本仓库不包含该文件，仅保留许可文本。
-
-> [!NOTE]
-> `NOTICE` 当前正文复制自内核仓库，内容为 `0001`–`0015` 与板级 dts，与本仓库内容不一致。
-
-以下内容不在本仓库：厂商固件、触摸固件、HarmonyOS `/data` 主密钥、SSH 主机密钥、账号密码、每台设备唯一的标定数据。这些内容或者不允许再分发，或者只能在设备本地生成。
+本仓库按 GPL-2.0-only 发布，全文见 [`LICENSE`](LICENSE)。`BSD-3-Clause-Clear.txt` 对应内核补丁 `0006` 涉及的 `ath11k` 驱动文件，本仓库只保留该文件的许可文本。第三方归属见 [`NOTICE`](NOTICE)。
 
 ## 归属与致谢
 

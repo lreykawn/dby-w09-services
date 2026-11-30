@@ -1,31 +1,20 @@
-NOTICE — attribution for material derived from other projects
+NOTICE — 第三方组件与许可归属
 
-Patches 0001-0015
-    youzjuzi/dby-w09-kernel, GPL-2.0. Reproduced byte for byte, unmodified.
-    Original copyright notices and SPDX headers in the target files apply and
-    are not replaced by this repository's LICENSE.
+本仓库的 systemd 单元、脚本与内核配置按 GPL-2.0-only 发布，见 LICENSE。
 
-0106  sound/soc/qcom/qdsp6/q6afe.c  (DP0/SST0 stream parameters)
-    The requirement to send the two AFE parameters before stream start, and
-    the parameter identifiers (0x000102b5, 0x000102b6), were learned from the
-    downstream vendor kernel published for this device (Huawei, GPL-2.0-only)
-    and from the DP notes in svesnav/linux-dby-w09 (no licence declared).
-    The code here was written against 7.2.10's q6afe_port_set_param_v2() API.
+config/dby-w09.config
+    由 Linux 7.2.10 的 arm64 defconfig 经 make olddefconfig 生成后逐项调整。
+    内核源码的归属见上游源码树各文件的 SPDX 头，本仓库不复制源码。
 
-0108  drivers/media/platform/qcom/venus/vdec.c  (EOS null-buffer bound)
-    Raising the firmware comparison from 1.0.87 to 1.0.96 follows the
-    conclusion svesnav published for this board on mainline 7.0. Independent
-    implementation; no code was taken.
+BSD-3-Clause-Clear.txt
+    对应 dby-w09-kernel 补丁 0006 涉及的 ath11k 驱动文件的许可文本。
+    该源文件不在本仓库，此处只保留许可全文。
 
-0107  drivers/media/i2c/ov13b10.c  (vertical flip)
-    The orientation requirement is a property of the physical module in this
-    device, measured here. The V4L2 control plumbing is the kernel's.
+手写笔 HPP 流程、平板模式接口
+    参考 CoWave-Fall/linux-on-arm-matepad11，流程参考，代码独立编写。
 
-Board device tree (not distributed)
-    Assembled from the upstream SM8250/PM8150 include graphs, the dts/ layers
-    in youzjuzi/dby-w09-kernel, and locally extracted panel and memory data.
-    GPIO and supply values were cross-checked against this unit's runtime FDT.
+U-Boot 与用户态方案
+    参考 youzjuzi/dby-w09-linux，作为起点，后续独立修改。
 
-Vendor firmware (not distributed)
-    Extracted by the device owner from their own tablet. Not licensed by this
-    project, not redistributable, and not required to build the kernel image.
+厂商固件（adsp / slpi / venus / a650_zap）
+    由设备所有者从自有设备提取。

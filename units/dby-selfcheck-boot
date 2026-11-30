@@ -1,0 +1,32 @@
+#!/bin/sh
+# dby-selfcheck-boot —— 开机跑一次 dby-selfcheck，把结论写进 journal。
+#
+# 为什么单独一个 wrapper 而不是在 unit 的 ExecStart 里写 sh -c：
+# systemd 对 ExecStart 的引号/反斜杠有自己的一套解析，嵌两层 shell 引号
+# 很容易变成「unit 加载成功但跑起来是另一回事」，而且 journal 里看不出
+# 差别。落成文件就只有一个语义。
+set -u
+
+OUT=/run/dby-selfcheck.txt
+/usr/local/sbin/dby-selfcheck > "$OUT" 2>&1
+
+# grep -c exits 1 when the count is 0 *and still prints the 0*, so the usual
+# `$(grep -c ... || echo 0)` yields "0\n0" and every later `[ "$n" -gt 0 ]`
+# fails with "Illegal number: 0". Count once, then default only if empty.
+count() { grep -c "$1" "$OUT" 2>/dev/null || true; }
+fails=$(count '\[FAIL\]'); fails=${fails:-0}
+oks=$(count '\[ OK \]'); oks=${oks:-0}
+warns=$(count '\[WARN\]'); warns=${warns:-0}
+
+if [ "${fails:-0}" -gt 0 ]; then
+	logger -t dby-selfcheck -p user.warning \
+		"开机自检 $fails 项失败 / $warns 项警告 / $oks 项正常，详见 $OUT"
+	# 登录终端上也能看到，不用等用户想起来去翻 journal
+	grep -E '\[FAIL\]|\[WARN\]' "$OUT" | while read -r line; do
+		logger -t dby-selfcheck "  $line"
+	done
+else
+	logger -t dby-selfcheck \
+		"开机自检通过：$oks 项正常${warns:+, $warns 项警告}，详见 $OUT"
+fi
+exit 0

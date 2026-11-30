@@ -1,0 +1,25 @@
+[Unit]
+Description=补齐本机独有的数据（固件分片 / 传感器树 / 功放表 / Wi-Fi MAC）
+Documentation=file:///usr/local/sbin/dby-device-setup
+# 全绿过一次就不再跑。标记只在「一项都不缺」时写，所以缺着的机器每次开机
+# 都会再试一遍 —— 下层（tree_sig / cmp / 已有 MAC）都幂等，试到齐为止。
+ConditionPathExists=!/var/lib/dby/device-setup.ok
+# 要挂 super 的逻辑分区和 persist，等本地文件系统与 udev 就位；
+# 但必须在图形界面起来之前 —— 传感器树是 sensord 启动时读的。
+After=local-fs.target systemd-udevd.service
+Before=graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dby-device-setup
+# 设计上「缺一降级」，脚本自己保证退 0；万一被信号打断也别让开机变成 failed
+SuccessExitStatus=0 1 2 3
+TimeoutStartSec=300
+# 首启时它要在几秒内扫一遍 647 个文件的摘要，别和图形启动抢 IO
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,66 @@
+#!/bin/sh
+# 这块平板的 PM8150 RTC 靠 PMIC 的 SDAM 存时间基准，双系统共用同一个。
+#
+# 2026-11-17 之前设备树缺 `nvmem-cells = <&rtc_offset>`，rtc-pm8xxx 没有
+# offset 存储，`RTC_SET_TIME` 直接返回 ENODEV —— 于是 RTC 永远停在 1970，
+# 每次上电系统时间都从 1970 起，全靠 NTP 事后纠正。补上 SDAM 节点后
+# `CONFIG_RTC_HCTOSYS=y` 就能在内核启动时把系统时间设对，`CONFIG_RTC_SYSTOHC`
+# 每 11 分钟写回一次。
+#
+# 这个脚本只负责两件事：
+#   load —— RTC 明显不可信（掉电清零/坏值）时，用上次关机记录兜底；
+#   save —— 关机前把系统时间存一份，同时写回 RTC（不依赖内核的定期回写）。
+
+set -u
+
+STATE=/var/lib/matepad/hwclock.state
+RTC=/sys/class/rtc/rtc0/since_epoch
+# 只接受 2020..2035 之间的值：既能恢复"关机很久才再开"（实测一次停了 36 天，
+# 早期版本用"最多差一天"的保护反而拒绝了正常恢复），又不会被坏值锁死。
+MIN_OK=1577836800       # 2020-01-01
+MAX_OK=2051222400       # 2035-01-01
+
+sane() {
+	[ -n "${1:-}" ] || return 1
+	[ "${#1}" -le 12 ] || return 1
+	[ "$1" -gt "$MIN_OK" ] 2>/dev/null || return 1
+	[ "$1" -lt "$MAX_OK" ] 2>/dev/null || return 1
+	return 0
+}
+
+read_rtc() {
+	tr -cd '0-9' < "$RTC" 2>/dev/null
+}
+
+case "${1:-}" in
+load)
+	now=$(date +%s)
+	rtc=$(read_rtc)
+
+	# RTC 可信就不动：内核已经用 HCTOSYS 设过了，再改只会引入漂移。
+	if sane "$rtc" && [ "$rtc" -gt "$now" ]; then
+		logger -t matepad-hwclock "RTC 可用（$rtc），系统时间无需修正"
+		exit 0
+	fi
+
+	[ -r "$STATE" ] || exit 0
+	saved=$(tr -cd '0-9' < "$STATE" 2>/dev/null)
+	sane "$saved" || exit 0
+	[ "$saved" -gt "$now" ] || exit 0
+	[ $((saved - now)) -gt 60 ] || exit 0
+
+	date -s "@$saved" >/dev/null 2>&1 || exit 0
+	logger -t matepad-hwclock \
+		"RTC 不可信（${rtc:-读取失败}），时间从 $now 恢复到 $saved"
+	;;
+save)
+	install -d -m 755 /var/lib/matepad
+	date +%s > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
+	# 写回 RTC：断电重启（不断电）时内核下次 HCTOSYS 就能直接读到。
+	hwclock -w 2>/dev/null || hwclock -f /dev/rtc0 -w 2>/dev/null || true
+	;;
+*)
+	echo "usage: $0 load|save" >&2
+	exit 2
+	;;
+esac

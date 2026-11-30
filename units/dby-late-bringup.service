@@ -1,0 +1,52 @@
+[Unit]
+Description=DBY-W09 late bring-up: firmware that lives on the SD root filesystem
+Documentation=https://github.com/youzjuzi/dby-w09
+
+# 这个单元存在的唯一原因：本机所有需要固件的子系统都在 1 秒内 probe，
+# 而 Kubuntu 的根文件系统在 SD 卡上、约 7 秒才可见。
+#
+#   adsp / slpi  remoteproc  → qcom/sm8250/huawei/dby-w09/*.mdt   -2
+#   ath11k_pci             → ath11k/QCA6390/hw2.0/amss.bin        -2
+#   hci_uart_qca           → qca/htbtfw20.tlv, qca/htnv20.bin     -2
+#
+# 每一个都会在 request_firmware 失败后永久放弃，不会自己重试。
+# 统一在 local-fs 之后按依赖顺序重新拉起，比每个子系统一个 service 好维护：
+# 顺序是硬约束（QCA6390 是 WiFi+BT combo，WiFi 必须先完成），写在一个
+# 单元里才看得见。
+
+After=local-fs.target systemd-modules-load.service
+Wants=local-fs.target
+Before=sound.target bluetooth.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 1. audio DSP 最先 —— 声卡要等 ADSP 起来才会注册
+ExecStart=/usr/local/sbin/dby-rproc-start adsp
+# 1b. 建立 DPCM 前后端路由。缺这一步播放和采集会一起 snd_pcm_open -EINVAL，
+#     报错是 "no backend DAIs enabled"，很容易误判成驱动坏了。
+ExecStart=/usr/local/sbin/dby-audio-route
+# 2. sensor DSP：失败不阻塞后续（没有 SLPI 也不该影响 WiFi/蓝牙）
+ExecStart=-/usr/local/sbin/dby-rproc-start slpi
+# 3. WiFi：同时完成 PCIe 链路训练与 amss.bin 加载
+ExecStart=-/usr/local/sbin/dby-pci-rebind ath11k_pci
+# 4. 蓝牙：依赖上一步的 combo 芯片状态
+ExecStart=-/usr/local/sbin/dby-bt-rebind
+# 5. 等 SLPI 的 fastrpc 节点出现，供 hexagonrpcd / libssc 使用
+ExecStartPost=/bin/sh -c 'for i in $(seq 1 20); do [ -e /dev/fastrpc-sdsp ] && exit 0; sleep 1; done; exit 0'
+# 6. Venus 视频编解码。固件 qcom/dby-w09/venus.mdt 同样躺在 SD rootfs 上，
+#    早期 probe 拿到 -2（ENOENT）后拿 -22 放弃，此后不会自己重试——
+#    结果就是 aa00000.video-codec 一直没驱动，它作为 consumer 拖住
+#    100000.clock-controller / 18200000.rsc:power-controller / 四条 interconnect
+#    共 11 条 devlink 停在 available，videocc 的 sync_state 钉不住下限。
+#    重新 bind 一次即可；已探测成功的设备 bind 返回 EBUSY，属正常。
+ExecStart=-/bin/sh -c 'echo aa00000.video-codec > /sys/bus/platform/drivers/qcom-venus/bind 2>/dev/null || true'
+
+# 绝对不要在这里 stop/restart bluetooth.service：
+# 本单元 Before=bluetooth.target，而 bluetooth.service 属于该 target，
+# 服务内部再去等它启停会形成循环等待，systemd 死锁，整机 hang。
+# 实测 rebind 在 bluetoothd 运行期间同样是秒回的，不需要停它。
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

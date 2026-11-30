@@ -1,0 +1,20 @@
+[Unit]
+Description=Mount HarmonyOS /data read-only (DBY-W09)
+Documentation=man:mount(8)
+# 用 service 而不是 .mount：.mount 的 What= 是 /dev/disk/by-uuid/... 时，
+# systemd 会自动给设备单元加隐式 Requires。内部 UFS 由 SCSI 异步探测，
+# 开机 multi-user.target 那一刻 dev-disk-by-uuid-*.device 还不存在，
+# 于是 .mount 直接 dependency failed（实测 05:20:15）。
+# service 没有这个隐式依赖，dby-data 自己会轮询等设备。
+After=local-fs.target systemd-udevd.service
+Before=graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dby-data ro
+TimeoutStartSec=180
+# 挂不上不影响系统，只是这个单元 failed
+
+[Install]
+WantedBy=multi-user.target

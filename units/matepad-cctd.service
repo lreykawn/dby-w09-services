@@ -1,0 +1,40 @@
+[Unit]
+# 环境色温跟随。装成**系统级**服务而不是用户级：
+# 用户级要等 graphical-session.target 才被拉起，登录后几秒屏幕才突然变暖，
+# 看起来像某个野进程在乱动；系统级在开机阶段就已在等会话总线，KWin 一出现
+# 立刻接管，用户看不到跳变。
+#
+# User= 由 dist/install.sh 在安装时替换成桌面用户（模板里的占位符别手改）。
+Description=MatePad ambient colour temperature (KWin Night Color)
+Documentation=https://invent.kde.org/plasma/kwin
+After=systemd-user-sessions.service
+# 传感器服务在系统总线上，等它就绪。
+Wants=matepad-sensord.service
+After=matepad-sensord.service
+
+[Service]
+Type=simple
+User=@DESKTOP_USER@
+# /var/lib/matepad 必须由桌面用户可写：cct.conf（enabled/strength/last_cct）
+# 是「唯一真相」，写不进去就等于每次开机都回到默认值 —— 表现为色温老在变、
+# 用户关掉也记不住。实测 2026-11-26：目录 root:root 0755、服务以桌面用户跑，
+# journal 一句 `写偏好文件失败：[Errno 13] Permission denied` 就把功能废了，
+# 而所有查服务状态的自检都是绿的。
+#
+# ⚠️ 不要用 StateDirectory=matepad。看着是最规范的做法（systemd 按 User= 建目录
+# 并 chown），但本单元会被 dby-depersonalize 改写成「运行器 exec 目标」的形式
+# 并把 User= 整行删掉（运行期才解析用户）—— systemd 拿不到 User= 就按 root 建，
+# 于是服务每次启动都把目录 chown 回 root:root。实测就是这样把权限反复改回去的。
+# 目录属主由包的 postinst 负责（见 mk-extra.sh §2b'''），这里一个字节都不碰。
+# 注意：这里必须写死 uid，不能用 %U —— 实测 systemd 在本机把 %U 展开成 0
+# （服务管理器自己的 uid），于是服务去连 /run/user/0/bus，永远连不上。
+Environment=XDG_RUNTIME_DIR=/run/user/@DESKTOP_UID@
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/@DESKTOP_UID@/bus
+ExecStart=/usr/local/libexec/matepad-cctd
+Restart=always
+RestartSec=3
+# 纯计算 + 少量 D-Bus，别和前台抢 CPU。
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

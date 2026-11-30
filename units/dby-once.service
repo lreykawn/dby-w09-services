@@ -1,0 +1,26 @@
+[Unit]
+Description=DBY-W09 ICE key experiment (one full round per boot)
+Documentation=file:///root/dby-once/summary.txt
+# dby-harmony-mount.service 负责把 /data 挂到 /mnt/harmony（会自己轮询等 UFS
+# 设备，TimeoutStartSec=180）。本单元排在它后面；脚本里每组都会把 /data 的
+# 【所有】挂载点卸掉再重挂，因为只卸一个会让 f2fs 超级块继续存活，inode 的
+# fscrypt_info 全程缓存，keysetup 不重跑 —— 这是 2026-11-23 实测确认的坑。
+After=local-fs.target systemd-udevd.service dby-harmony-mount.service
+Wants=dby-harmony-mount.service
+Before=graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+ExecStart=/usr/local/sbin/dby-once
+# 只读 4 KB，几秒内结束；给足余量但不至于卡住开机
+TimeoutStartSec=300
+# session keyring 必须是本服务私有的。dby-addkey 用的是
+# KEY_SPEC_SESSION_KEYRING，private 模式下 systemd 给每个服务单独的
+# session keyring，跑完即销毁，不会污染其他服务也不会被污染。
+KeyringMode=private
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

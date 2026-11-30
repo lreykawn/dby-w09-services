@@ -1,0 +1,19 @@
+[Unit]
+Description=M-Pencil side-button probe (read-only, logs BTN_LEFT/RIGHT/MIDDLE)
+Documentation=file:///usr/local/lib/matepad/pen-buttons-probe.py
+After=bluetooth.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/matepad/pen-buttons-probe.py
+Restart=always
+RestartSec=5
+# 只读旁路监听，不需要任何权限
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/log
+StandardOutput=null
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=DBY-W09 converge: pull back anything that failed to come up
+Documentation=file:///usr/local/sbin/dby-repair
+After=dby-late-bringup.service
+# 不要在 network-online 上等：WiFi 自己也在被修的对象里
+ConditionPathExists=!/run/dby-no-autorepair
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dby-repair
+TimeoutStartSec=300
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6

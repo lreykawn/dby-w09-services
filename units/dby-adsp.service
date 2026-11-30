@@ -1,0 +1,15 @@
+[Unit]
+Description=Start Qualcomm ADSP remoteproc (audio DSP)
+After=local-fs.target systemd-modules-load.service
+Before=sound.target
+# ADSP 在 ~0.7 s 就 probe，那时 SD 卡根还没挂，adsp.mdt 读不到 (-2)，
+# remoteproc 会永久放弃。这里在 local-fs 之后按名字重新拉起来。
+# 不要写死 remoteprocN：启用 SLPI 后编号会变。
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dby-rproc-start adsp
+
+[Install]
+WantedBy=multi-user.target

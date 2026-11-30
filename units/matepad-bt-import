@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""把 HarmonyOS 的蓝牙配对记录导入 BlueZ。
+
+Android/HarmonyOS 把配对密钥存在 /data/misc/bluedroid/bt_config.conf，
+BlueZ 存在 /var/lib/bluetooth/<adapter>/<device>/info。两者存的都是
+BR/EDR 的 link key，格式不同但语义一致，可以搬。
+
+用法：
+    matepad-bt-import <bt_config.conf>          # 导入
+    matepad-bt-import <bt_config.conf> --dry    # 只看会做什么
+
+注意：必须在蓝牙适配器地址与原厂一致的前提下导入，否则对端认不出来。
+本脚本会先比对 /sys/class/bluetooth/hci0/address 与 conf 里的 [Adapter]
+Address，不一致就拒绝执行（--force 可跳过）。
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+BTDIR = "/var/lib/bluetooth"
+HCI_ADDR = "/sys/class/bluetooth/hci0/address"
+
+# Android LinkKeyType -> BlueZ LinkKey Type。两边枚举恰好同源（BlueZ 的
+# LinkKey Type 就是照 BT core spec 的 key type 编的），直接透传即可，
+# 但 Android 偶尔会写 0（未标注），那种按 legacy combinational 处理。
+LINKKEY_TYPES = {
+    0: 0,   # combinational
+    1: 1,   # local unit
+    2: 2,   # remote unit
+    3: 3,   # debug combinational
+    4: 4,   # unauthenticated P-192
+    5: 5,   # authenticated P-192
+    6: 6,   # changed combinational
+    7: 7,   # unauthenticated P-256
+    8: 8,   # authenticated P-256
+}
+
+
+def parse_bt_config(path):
+    """返回 (adapter_dict, [device_dict, ...])"""
+    text = open(path, encoding="utf-8", errors="replace").read()
+    adapter, devices = {}, []
+    cur, sect = None, None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^\[(.+)\]$", line)
+        if m:
+            name = m.group(1)
+            if name == "Adapter":
+                cur, sect = adapter, "Adapter"
+            elif re.match(r"^[0-9a-fA-F:]{17}$", name):
+                cur = {"Address": name}
+                devices.append(cur)
+                sect = "device"
+            else:
+                cur, sect = None, name       # [Info] [Metrics] 之类
+            continue
+        if cur is None or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        cur[k.strip()] = v.strip()
+    return adapter, devices
+
+
+def read_local_address():
+    try:
+        with open(HCI_ADDR) as f:
+            return f.read().strip().upper()
+    except OSError:
+        pass
+    # sysfs 的 address 属性偶尔读不到（hci0 目录在、属性还没就绪），
+    # 退回 btmgmt。读不到地址会退化成"按 conf 的地址建目录"，
+    # 万一两者真的不同就会导进错误的目录，所以这条兜底是必要的。
+    try:
+        out = subprocess.run(["btmgmt", "info"], capture_output=True,
+                             text=True, timeout=5).stdout
+        m = re.search(r"addr\s+([0-9A-Fa-f:]{17})", out)
+        if m:
+            return m.group(1).upper()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def bluez_adapter_dir(local_addr):
+    """BlueZ 用大写冒号地址做目录名。"""
+    return os.path.join(BTDIR, local_addr)
+
+
+def merge_info(path, fields):
+    """把 fields 合并进已有的 info 文件；不存在就新建。
+
+    info 是 INI 风格，但 BlueZ 自己就是逐行读写的，这里保持同样的朴素
+    格式，避免引入 configparser 的等号/大小写副作用。
+    """
+    sections = {}
+    order = []
+    if os.path.exists(path):
+        cur = None
+        for line in open(path, encoding="utf-8", errors="replace"):
+            s = line.strip()
+            m = re.match(r"^\[(.+)\]$", s)
+            if m:
+                cur = m.group(1)
+                if cur not in sections:
+                    sections[cur] = []
+                    order.append(cur)
+                continue
+            if cur is not None and "=" in s:
+                sections[cur].append(s)
+    for sect, kvs in fields.items():
+        if sect not in sections:
+            sections[sect] = []
+            order.append(sect)
+        for kv in kvs:
+            key = kv.split("=", 1)[0]
+            sections[sect] = [x for x in sections[sect]
+                              if x.split("=", 1)[0] != key]
+            sections[sect].append(kv)
+    out = []
+    for sect in order:
+        if not sections[sect]:
+            continue
+        out.append("[%s]" % sect)
+        out.extend(sections[sect])
+        out.append("")
+    return "\n".join(out)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    dry = "--dry" in sys.argv
+    force = "--force" in sys.argv
+    if not args:
+        print(__doc__)
+        return 2
+    conf = args[0]
+    if not os.path.exists(conf):
+        print("找不到 %s" % conf)
+        return 2
+
+    adapter, devices = parse_bt_config(conf)
+    stock = (adapter.get("Address") or "").upper()
+    local = read_local_address()
+    print("HarmonyOS 适配器地址: %s" % (stock or "?"))
+    print("本机 hci0 地址      : %s" % (local or "（蓝牙没起来）"))
+
+    if local and stock and local != stock and not force:
+        print("\n地址不一致 —— 导入的密钥对端不会认，已中止。")
+        print("先把 DTS 的 local-bd-address 改成 %s 再试（--force 可跳过）。" % stock)
+        return 1
+
+    if not local:
+        print("\n读不到 hci0 地址，按 conf 里的地址建目录。")
+
+    target = bluez_adapter_dir(stock if (force or not local) else local)
+    print("目标目录: %s" % target)
+    if dry:
+        print("（dry run，不写入）\n")
+
+    imported = 0
+    for dev in devices:
+        addr = dev["Address"].upper()
+        name = dev.get("Name")
+        key = dev.get("LinkKey")
+        if not key:
+            print("  跳过 %s %s —— 没有 LinkKey（LE-only 设备）"
+                  % (addr, name or ""))
+            continue
+        ktype = LINKKEY_TYPES.get(int(dev.get("LinkKeyType", "4") or 4), 4)
+        pin = dev.get("PinLength", "0") or "0"
+        fields = {"General": [], "LinkKey": []}
+        if name:
+            fields["General"].append("Name=%s" % name)
+        # 导进来的设备一律标记可信，否则每次都要手动确认连接
+        fields["General"].append("Trusted=true")
+        fields["LinkKey"].append("Key=%s" % key.upper())
+        fields["LinkKey"].append("Type=%d" % ktype)
+        fields["LinkKey"].append("PINLength=%s" % pin)
+
+        path = os.path.join(target, addr, "info")
+        print("  %s  %-30s type=%d  %s"
+              % (addr, (name or "")[:30], ktype,
+                 "更新" if os.path.exists(path) else "新建"))
+        if dry:
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        body = merge_info(path, fields)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body)
+        os.chmod(path, 0o600)
+        imported += 1
+
+    if dry:
+        print("\ndry run 结束")
+        return 0
+
+    print("\n导入 %d 台。重启蓝牙生效：" % imported)
+    print("  systemctl restart bluetooth")
+    print("  bluetoothctl devices")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

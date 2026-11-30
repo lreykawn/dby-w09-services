@@ -1,0 +1,31 @@
+NOTICE — attribution for material derived from other projects
+
+Patches 0001-0015
+    youzjuzi/dby-w09-kernel, GPL-2.0. Reproduced byte for byte, unmodified.
+    Original copyright notices and SPDX headers in the target files apply and
+    are not replaced by this repository's LICENSE.
+
+0106  sound/soc/qcom/qdsp6/q6afe.c  (DP0/SST0 stream parameters)
+    The requirement to send the two AFE parameters before stream start, and
+    the parameter identifiers (0x000102b5, 0x000102b6), were learned from the
+    downstream vendor kernel published for this device (Huawei, GPL-2.0-only)
+    and from the DP notes in svesnav/linux-dby-w09 (no licence declared).
+    The code here was written against 7.2.10's q6afe_port_set_param_v2() API.
+
+0108  drivers/media/platform/qcom/venus/vdec.c  (EOS null-buffer bound)
+    Raising the firmware comparison from 1.0.87 to 1.0.96 follows the
+    conclusion svesnav published for this board on mainline 7.0. Independent
+    implementation; no code was taken.
+
+0107  drivers/media/i2c/ov13b10.c  (vertical flip)
+    The orientation requirement is a property of the physical module in this
+    device, measured here. The V4L2 control plumbing is the kernel's.
+
+Board device tree (not distributed)
+    Assembled from the upstream SM8250/PM8150 include graphs, the dts/ layers
+    in youzjuzi/dby-w09-kernel, and locally extracted panel and memory data.
+    GPIO and supply values were cross-checked against this unit's runtime FDT.
+
+Vendor firmware (not distributed)
+    Extracted by the device owner from their own tablet. Not licensed by this
+    project, not redistributable, and not required to build the kernel image.

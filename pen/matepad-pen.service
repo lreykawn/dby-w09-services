@@ -1,0 +1,26 @@
+[Unit]
+Description=DBY-W09 pen bridge (panel coordinates + BLE pressure, palm rejection)
+Documentation=https://github.com/linux-on-arm-matepad11
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+Type=simple
+# 默认开 --eraser：笔身轻点切橡皮。上游 CoWave-Fall 的 7.3.1 端口里「橡皮切换」
+# 是标配能力，我们此前默认关着等于落后一项。早期不默认开是因为 matepad-pen-bluez
+# 抢同一个笔键盘节点（把 F20 映射成快捷键），一次轻点会触发两件事；那个服务已经
+# disable，冲突消失了。不要橡皮的话去掉这个参数即可。
+ExecStart=/usr/bin/python3 /usr/local/lib/matepad/matepad-pen.py --eraser --trace /dev/shm/pen-trace --touch-trace /dev/shm/touch-trace --no-hover-suppress
+Restart=always
+RestartSec=2
+# uinput 触摸屏每次重启服务都是**新 inode**（旧节点被内核销毁，事件号也可能变）。
+# 合成器在「旧设备消失 + 新设备出现」的竞态里偶尔跟丢：它继续握着已删除的旧
+# inode，界面从此收不到任何触摸 —— 而面板在扫、驱动在出帧、桥在发事件，逐层
+# 查全部正常，只有界面零反应（2026-11-30 就是这么白查了两小时）。
+# 启动后自检一次：gnome-shell 打开的该节点 fd 的 inode 对不上就重放 udev add。
+ExecStartPost=-/usr/local/sbin/matepad-pen-rescan -w 8
+# 需要 root：EVIOCGRAB 触摸/笔设备、/dev/uinput、HCI 监听通道
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

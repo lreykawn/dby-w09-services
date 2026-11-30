@@ -1,0 +1,18 @@
+[Unit]
+Description=MatePad: keep the M-Pencil connected (it advertises without the discoverable flag)
+Documentation=https://github.com/linux-on-arm-matepad11
+# 不要 ConditionPathExists=/etc/matepad/pen-mac：这个文件只有装机时显式传了
+# --pen-mac 才会被写出来，漏传一次整个服务就被 systemd 静默跳过（journal 里
+# 只有一行 "skipped because of an unmet condition check"），现象就是「笔永远
+# 不出现」。地址只是提示，脚本自己也会按名字 M-Pencil 兜住。
+Requires=bluetooth.service
+After=bluetooth.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/matepad-pen/matepad-pen-pair.py
+# 常驻：断开（笔贴回磁吸、挂起）后回到扫描，笔一醒自己连回来。
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=bluetooth.target

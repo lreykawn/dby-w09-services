@@ -1,0 +1,15 @@
+[Unit]
+Description=DBY-W09 boot self-check: report which subsystems actually came up
+Documentation=file:///usr/local/sbin/dby-selfcheck
+# 只等 late-bringup 跑完（固件/rebind 都在它里面）。不写 After=multi-user.target：
+# 挂了那个 AND 在 multi-user.target.wants 里，就会变成 target 要等这 40 秒，
+# 开机时间直接被自检拖长一分半 —— 自检是记账，不该在关键路径上。
+After=dby-late-bringup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dby-selfcheck-boot
+# 纯记账，别和开机关键路径抢 IO
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=180

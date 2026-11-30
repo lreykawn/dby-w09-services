@@ -1,0 +1,14 @@
+[Unit]
+Description=Run the DBY-W09 boot self-check once, 60 s after boot
+Documentation=file:///usr/local/sbin/dby-selfcheck
+
+[Timer]
+# 不占开机关键路径：定时器到点才拉起 service，multi-user/target 都不用等它。
+# 60 秒的依据：ath11k 链路训练、蓝牙初始化、笔重连都在这之后才稳定，
+# 判早了会把「还在初始化」误报成 FAIL。
+OnBootSec=60
+AccuracySec=5s
+Unit=dby-selfcheck.service
+
+[Install]
+WantedBy=timers.target

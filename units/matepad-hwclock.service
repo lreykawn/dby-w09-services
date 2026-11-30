@@ -1,0 +1,21 @@
+# 由 dist/install.sh 安装到 /etc/systemd/system/matepad-hwclock.service
+#
+# RTC 没有后备电池，上电时从 1970 开始。开机最早阶段把上次关机时间写回去，
+# 避免所有服务在一个"1970 年"的世界里启动（会让 journal 时间戳错乱、
+# 让 SQLite 误判文件来自未来）。
+[Unit]
+Description=Restore the clock across reboots (no RTC battery)
+DefaultDependencies=no
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/matepad-hwclock load
+ExecStop=/usr/local/sbin/matepad-hwclock save
+TimeoutSec=0
+
+[Install]
+WantedBy=sysinit.target

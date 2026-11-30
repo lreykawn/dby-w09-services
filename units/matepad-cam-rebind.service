@@ -1,0 +1,17 @@
+[Unit]
+Description=MatePad 11: rebind camera sensors that failed probe at boot
+Documentation=https://github.com/CoWave-Fall/linux-on-arm-matepad11
+# CAMSS/CCI 与 camera regulator 是异步 probe 的，sensor 常常抢在供电就绪之前
+# probe 而失败（hi846 报 i2c read error -6 后直接退出，不会重试）。
+# 这个 oneshot 在用户态把没绑上的 sensor 重新 bind 一次，再交给 cam-setup。
+After=systemd-udev-settle.service
+Before=matepad-cam-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/matepad-cam-rebind
+RemainAfterExit=yes
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

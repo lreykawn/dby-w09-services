@@ -1,0 +1,19 @@
+[Unit]
+Description=Mark the running kernel image as good once the boot has settled
+Documentation=file:///usr/local/sbin/dby-boot-marker
+# multi-user 到了只说明基础服务起来了；桌面会话、ath11k 竞态、摄像头补绑
+# 都在这之后才出结果，所以脚本内部还会再等 90 秒。
+After=multi-user.target dby-late-bringup.service
+Wants=dby-late-bringup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dby-boot-marker
+# 这是个纯后台记账动作，别和开机关键路径抢 IO 和 CPU。
+Nice=19
+IOSchedulingClass=idle
+# 允许它在开机 3 分钟内完成；超过就不再等（比如休眠把它冻住了）。
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply the battery charge limit (matepad-charge-limit)
+# 内核参数在驱动 probe 时就有默认值（100 = 不限制），这里只是把用户偏好
+# 写回 /sys/module/dby_chg/parameters/limit_pct。没有偏好文件就什么都不做。
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/matepad-charge-limit apply
+
+[Install]
+WantedBy=multi-user.target

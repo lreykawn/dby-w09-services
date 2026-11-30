@@ -1,0 +1,104 @@
+#!/bin/sh
+# matepad-charge-limit —— 电池充电上限
+#
+# 这台平板长期插着当桌面用，一直顶在 100% 会加速电池老化（满电存储的
+# 老化速度明显高于 60~80%）。内核里的 dby_chg 驱动为此开了一个参数：
+#
+#   /sys/module/dby_chg/parameters/limit_pct     50..100，100 = 不限制
+#
+# 设成 80 就是充到 80% 停充、掉到 77% 再补 —— 迟滞在驱动里（3%），
+# 用户态不需要维持状态机。
+#
+# 用法：
+#   matepad-charge-limit            读取当前设置并显示
+#   matepad-charge-limit 80         设为 80%（写入 /etc/matepad/charge.conf）
+#   matepad-charge-limit 100        取消限制，恢复原来的满充行为
+#   matepad-charge-limit status     同上，显示电量与充电状态
+set -eu
+
+CONF=/etc/matepad/charge.conf
+PARAM=""
+
+find_param() {
+	for p in /sys/module/dby_chg/parameters/limit_pct \
+	         /sys/module/dby-chg/parameters/limit_pct \
+	         /sys/module/dby_chg_driver/parameters/limit_pct; do
+		[ -w "$p" ] && { PARAM=$p; return 0; }
+	done
+	return 1
+}
+
+write_param() {
+	# $1 = 50..100
+	printf '%s\n' "$1" > "$PARAM"
+}
+
+read_conf() {
+	[ -r "$CONF" ] || { echo 100; return; }
+	sed -n 's/^[[:space:]]*limit_pct[[:space:]]*=[[:space:]]*\([0-9]\{1,3\}\).*/\1/p' "$CONF" | head -1 |
+		{ read -r v || true; echo "${v:-100}"; }
+}
+
+show() {
+	cap="?"; st="?"
+	[ -r /sys/class/power_supply/dby-fg/capacity ] && cap=$(cat /sys/class/power_supply/dby-fg/capacity)
+	case "$(cat /sys/class/power_supply/dby-chg/status 2>/dev/null || echo '?')" in
+	Charging) st="充电中" ;;
+	Discharging) st="放电中" ;;
+	Full) st="已满" ;;
+	Not\ charging) st="未充电" ;;
+	esac
+	cur="?"
+	[ -n "$PARAM" ] && cur=$(cat "$PARAM")
+	echo "上限 ${cur}%  电量 ${cap}%  ${st}"
+	[ "$cur" != "100" ] && [ "$cur" != "?" ] && \
+		echo "（到 ${cur}% 停充，掉到 $((cur - 3))% 再补）"
+	exit 0
+}
+
+case "${1:-}" in
+"")
+	if ! find_param; then
+		echo "内核没有 limit_pct 参数 —— 这个内核还没有充电上限支持" >&2
+		exit 1
+	fi
+	show
+	;;
+status)
+	if ! find_param; then
+		echo "内核没有 limit_pct 参数 —— 这个内核还没有充电上限支持" >&2
+		exit 1
+	fi
+	show
+	;;
+apply|boot)
+	# 开机用：把 /etc/matepad/charge.conf 的值写回内核。没有配置文件就
+	# 什么都不做（内核默认 100），不主动改用户没设过的东西。
+	[ -r "$CONF" ] || exit 0
+	v=$(read_conf)
+	find_param || { echo "内核不支持充电上限，跳过" >&2; exit 0; }
+	write_param "$v"
+	echo "充电上限 ${v}%（掉到 $((v - 3))% 再补）"
+	;;
+-h|--help)
+	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+	;;
+*)
+	n=$1
+	case "$n" in
+	''|*[!0-9]*) echo "用法：matepad-charge-limit [50..100|status]" >&2; exit 2 ;;
+	esac
+	if [ "$n" -lt 50 ] || [ "$n" -gt 100 ]; then
+		echo "上限必须在 50..100 之间（100 = 不限制）" >&2
+		exit 2
+	fi
+	if ! find_param; then
+		echo "内核没有 limit_pct 参数 —— 这个内核还没有充电上限支持" >&2
+		exit 1
+	fi
+	mkdir -p /etc/matepad
+	printf '# 由 matepad-charge-limit 写入；开机由 matepad-charge-limit.service 应用。\nlimit_pct = %s\n' "$n" > "$CONF"
+	write_param "$n"
+	show
+	;;
+esac

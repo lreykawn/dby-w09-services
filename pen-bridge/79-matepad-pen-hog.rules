@@ -1,0 +1,19 @@
+# HOG 把笔的 0x55 报文又解成普通鼠标/键盘（M-Pencil Mouse 被 libinput 认成 pointer），
+# 和 matepad-pen.py 合成的 tablet 抢同一份数据：指针乱跳、幽灵按键、手感发飘。
+# 只让合成设备生效，HOG 这两个一律不进 libinput。
+SUBSYSTEM=="input", ATTRS{name}=="M-Pencil Mouse", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+SUBSYSTEM=="input", ATTRS{name}=="M-Pencil Keyboard", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+
+# 原始触摸节点只交给 matepad-pen.py 读，绝不能让 libinput/mutter 也打开它：
+# 两边同时 EVIOCGRAB 时会互相抢事件，笔桥读不到触摸帧 → 手触全死（2026-11-29，
+# gdm 重建会话后复现）。系统该用的是笔桥合成的 DBY-W09 Touchscreen。
+SUBSYSTEM=="input", ATTRS{name}=="Novatek N9Z Touchscreen", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+
+# 前提：bluetoothd 不能带 -P input。
+#   带上 -> input 插件被排除 -> BlueZ 不暴露 HID 服务 0x1812 -> 笔的 Report
+#   特征连 GATT 对象都不存在 -> 没人订阅 -> 笔不推 0x55 压力包 -> 只剩面板坐标，
+#   体感就是「笔在屏幕上划、光标跟着走，可点不动也写不出」。
+#   2026-11-27 整盘重刷后即此状态：旧机器 /var/lib/bluetooth 里有含 1812 的
+#   GATT 缓存，所以 -P input 一直没暴露问题；缓存随重刷清空后，HOG 不参与就
+#   再也发现不出 1812。故 /etc/systemd/system/bluetooth.service.d/override.conf
+#   必须不存在（发行版默认无参数即为正确状态）。

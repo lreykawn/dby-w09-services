@@ -1,0 +1,17 @@
+[Unit]
+Description=MatePad battery charge limit (system bus bridge to matepad-charge-limit)
+# 只读取 sysfs，不依赖电池驱动就绪；但要让 /sys/module/dby_chg 出现，
+# 内建驱动在 initcall 阶段就注册好了，所以这里排在上电之后即可。
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/matepad-charged
+Restart=on-failure
+RestartSec=5
+# 空闲时只在 sd_bus_wait 上阻塞，读一次 sysfs 就跑完；压低调度优先级。
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

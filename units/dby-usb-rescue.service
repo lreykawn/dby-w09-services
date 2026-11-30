@@ -1,0 +1,32 @@
+[Unit]
+Description=DBY-W09 USB: wake dwc3 out of the stalled deferred-probe queue
+Documentation=file:///usr/local/sbin/dby-usb-rescue
+
+# 越早越好：实测 dwc3 在 11.7 s 就 -EPROBE_DEFER 进队了，但直到 26.3 s
+# ADSP 起来、有设备新增触发重扫才绑上（更早记录是 91 s，纯看老天）。
+# 脚本只写 /sys，不依赖固件、不依赖网络、不依赖 local-fs 以外的任何东西，
+# 所以没必要排在 dby-late-bringup（那个单元自己就要 20 s）后面 ——
+# 早先这么排，实测拖到 45.9 s 才启动，早就错过了窗口。
+DefaultDependencies=no
+After=systemd-journald.socket systemd-udevd.service
+Before=sysinit.target
+Conflicts=shutdown.target
+ConditionPathExists=/sys/bus/platform/devices/a600000.usb
+ConditionPathExists=!/run/dby-no-autorepair
+
+[Service]
+# Type=simple：脚本最多轮询 30 s，绝不能挡住 sysinit/multi-user。
+Type=simple
+ExecStart=/usr/local/sbin/dby-usb-rescue
+# 必须留 active(exited) 状态。实测开机时这个单元被起了三次（4.29 s / 5.18 s /
+# 5.21 s，NRestarts=0，是三个独立的 start job，不是重启）。健康状态下三次都
+# 瞬间退出、无害；但故障状态下每次都会真的去轮询 bind + 重绑 typec，三个实例
+# 并发写同一批 sysfs 会互相踩。设了它之后第一次跑完单元就停在 active，
+# 后续 start job 全部变成 no-op。要手动重跑请用 systemctl restart。
+RemainAfterExit=yes
+RuntimeMaxSec=90
+# 失败不影响开机 —— 大不了 USB 要等插拔才活，跟修复前一样。
+Nice=5
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=MatePad 11: camera bring-up (rear vertical flip, digital gain 1x)
+Documentation=https://github.com/CoWave-Fall/linux-on-arm-matepad11
+# rebind 先跑：它负责把开机 probe 失败的 sensor 重新绑上（时序问题，
+# 详见 matepad-cam-rebind.sh 的注释）。否则这里会干等 60 秒然后退出 1。
+After=multi-user.target matepad-cam-rebind.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/matepad-cam-setup
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

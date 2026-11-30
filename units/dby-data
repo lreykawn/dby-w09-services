@@ -1,0 +1,116 @@
+#!/bin/bash
+# DBY-W09：访问鸿蒙侧 /data（内部 UFS 分区 sda40）
+#
+# 开机由 dby-harmony-mount.service 以只读方式挂到 /mnt/harmony。
+#
+# 为什么只有只读：厂商 4.19 f2fs 的 compact summary journal 内容主线读不懂
+# （summary 区布局是对的：从 2×507=1014 起、439 条正好在 4091 处截断，
+#  但 journal 段里的 NAT/SIT 条目拿 NAT 表反查一条都对不上）。
+# 只读读文件走磁盘上的 NAT/SIT 表，不需要 journal；一旦读写，
+# do_checkpoint() 会把这堆读不出来的字节当 journal 序列化回去，分区就废了。
+# 因此 rw 被内核直接拒绝，这里也不再提供。
+#
+# 注意：挂上≠能读。鸿蒙 /data 是 FBE 加密的，绝大多数目录（media/0、app、
+# cache、misc、system…）里的文件名都是 fscrypt 密文（Base64 长串），
+# 只有 service/、log/ 等少数目录是明文。用户文件（照片/文档）要读出来，
+# 只能在鸿蒙里用 MTP / adb 拉，或 tar 到 U 盘。
+#
+# 用法：
+#   dby-data          查看状态
+#   dby-data ro       只读挂载（等同开机自动挂载）
+#   dby-data off      卸载
+#   dby-data backup   把 checkpoint 段留一份底（2 MiB）
+set -eu
+
+UUID=c2162c07-f2bd-4fad-8327-7690c05d3442
+DEV=/dev/disk/by-uuid/$UUID
+MNT=/mnt/harmony
+BAK=/var/backups/harmony
+CP_BLK=512          # cp_blkaddr，来自 superblock
+CP_BLKS=512         # 一个 segment = 2 MiB，覆盖整个 checkpoint pack
+
+die() { echo "dby-data: $*" >&2; exit 1; }
+
+need_dev() {
+	[ -e "$DEV" ] || die "找不到 $DEV（内部 UFS 没起来？）"
+}
+
+wait_dev() {
+	local i
+	for i in $(seq 1 90); do
+		[ -e "$DEV" ] && return 0
+		sleep 1
+	done
+	die "等了 90 秒仍没有 $DEV（内部 UFS 没起来？）"
+}
+
+status() {
+	if mountpoint -q "$MNT"; then
+		echo "已挂载（只读）："
+		findmnt --target "$MNT" --output TARGET,SOURCE,FSTYPE,OPTIONS --noheadings
+	else
+		echo "未挂载（$MNT）"
+	fi
+}
+
+do_mount_ro() {
+	mkdir -p "$MNT"
+	if mountpoint -q "$MNT"; then
+		echo "已经挂着了（$MNT）"
+		return 0
+	fi
+	wait_dev
+	mount -t f2fs -o ro,norecovery "$DEV" "$MNT"
+	echo "只读挂载完成：$MNT"
+}
+
+do_backup() {
+	need_dev
+	mkdir -p "$BAK"
+	real=$(readlink -f "$DEV")
+	stamp=$(date +%Y%m%d-%H%M%S)
+	out=$BAK/harmony-cp-$stamp.bin
+	dd if="$real" of="$out" bs=4096 skip=$CP_BLK count=$CP_BLKS status=none
+	sync
+	echo "checkpoint 段已备份 → $out（$(stat -c %s "$out") 字节）"
+}
+
+do_umount() {
+	if mountpoint -q "$MNT"; then
+		sync
+		umount "$MNT"
+		echo "已卸载"
+	else
+		echo "本来就没挂"
+	fi
+}
+
+do_rw() {
+	cat >&2 <<'EOF'
+dby-data: 不支持读写挂载，这不是保守，是内核会拒。
+
+原因：厂商 4.19 的 f2fs 写的 compact summary journal，主线读不懂。
+summary 区布局是对的（从 2×507=1014 开始、439 条正好在 4091 处按主线规则截断），
+但 journal 段里的 NAT/SIT 条目，拿磁盘上的 NAT 表逐条反查，一条都对不上。
+只读读文件走 NAT/SIT 表、不碰 journal，所以能浏览；一旦读写，
+do_checkpoint() 会把这堆读不出来的字节当 journal 序列化回磁盘，直接毁 /data。
+
+要把东西传进鸿蒙，走这两条：
+  1) 鸿蒙 → Linux：MTP / adb pull（注意用户目录是 FBE 加密的，见下）
+  2) Linux → 鸿蒙：MTP / adb push，或用 U 盘中转
+
+另外：这个挂载点里绝大多数目录是加密的。media/0、app、cache、misc、system
+等目录列出来全是 Base64 长串（fscrypt 密文名），只有 service/、log/ 等少数
+目录能读到真名字。想拿照片/文档，回鸿蒙用 MTP 或 adb pull 才是正路。
+EOF
+	exit 1
+}
+
+case "${1:-status}" in
+	status)		status ;;
+	ro|mount)	do_mount_ro ;;
+	rw)		do_rw ;;
+	backup)		do_backup ;;
+	off|umount)	do_umount ;;
+	*) die "用法：dby-data [status|ro|off|backup]" ;;
+esac

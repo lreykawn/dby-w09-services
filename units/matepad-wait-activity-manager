@@ -1,0 +1,41 @@
+#!/bin/sh
+# 在 plasmashell 启动前确认 kactivitymanagerd 真的能响应 D-Bus。
+#
+# 背景（2026-11-17 09:58 那次开机）：
+#   plasmashell 启动时会同步查询 Activities 服务状态，拿不到就
+#   "Aborting shell load: The activity manager daemon (kactivitymanagerd)
+#   is not running." 然后直接退出 —— 用户看到的就是「桌面崩了」。
+#   而 kactivitymanagerd 冷启动时要打开 SQLite 数据库（当时 WAL 有 663 KB），
+#   在 eMMC/UFS 上初始化可能超过 plasmashell 的同步等待窗口。第一次开机
+#   赶上了就崩，第二次文件进了 page cache 就没事。
+#
+# 这里先替 plasmashell 把 D-Bus 调用打通：只要 ListActivities 能返回，
+# 说明服务已经初始化完毕并注册到总线，后面 plasmashell 就不会再 abort。
+# 等不到就耗尽重试次数后放行（exit 0），绝不把登录卡死。
+
+set -u
+
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u 2>/dev/null || echo 1000)}"
+: "${DBUS_SESSION_BUS_ADDRESS:=unix:path=$XDG_RUNTIME_DIR/bus}"
+export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+
+# 12 轮 × (最多 2 秒调用 + 0.25 秒间隔) ≈ 最坏 27 秒；正常情况下第 1~2 轮就通过。
+TRIES=12
+i=0
+while [ "$i" -lt "$TRIES" ]; do
+	if timeout 2 dbus-send --session --print-reply \
+		--dest=org.kde.ActivityManager \
+		/ActivityManager/Activities \
+		org.kde.ActivityManager.Activities.ListActivities \
+		>/dev/null 2>&1; then
+		[ "$i" -gt 0 ] && logger -t matepad-session \
+			"ActivityManager 在 $i 轮后可用"
+		exit 0
+	fi
+	i=$((i + 1))
+	sleep 0.25
+done
+
+logger -t matepad-session \
+	"ActivityManager 等待 ${TRIES} 轮仍未响应，放行（桌面可能不完整）"
+exit 0

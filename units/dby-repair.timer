@@ -1,0 +1,19 @@
+[Unit]
+Description=(opt-in) DBY-W09 converge pass 2 min after boot — NOT enabled by default
+
+[Timer]
+# 默认不启用。装完手动跑一次 `dby-repair` 即可，之后不必每次开机都跑：
+# 开机自愈会和正常的 ADSP/PCIe 异步 probe 抢设备，而且绝大多数启动本来
+# 就没问题，白等 20 秒还多一份日志。
+#
+# 确实需要「每次开机自动收敛」时再手动打开：
+#     systemctl enable --now dby-repair.timer
+# 想临时跳过某一次开机：
+#     touch /run/dby-no-autorepair
+OnBootSec=2min
+# 不做 Persistent，避免关机期间积攒出一串补跑。
+Persistent=false
+Unit=dby-repair.service
+
+[Install]
+WantedBy=timers.target

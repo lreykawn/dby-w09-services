@@ -1,0 +1,14 @@
+[Unit]
+Description=DBY-W09 periodic check: log only the failures that just appeared
+Documentation=file:///usr/local/sbin/dby-watchdog
+After=dby-selfcheck.timer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dby-watchdog
+# 体检本身要读一遍子系统、还会枚举 camera，压低优先级，别和前台抢 CPU
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

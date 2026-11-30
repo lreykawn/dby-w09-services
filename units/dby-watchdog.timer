@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the DBY-W09 watchdog every 10 minutes
+
+[Timer]
+# 开机自检已经在 60 s 时跑过一次，这里等系统彻底静下来再开始复查。
+OnBootSec=5min
+OnUnitActiveSec=10min
+AccuracySec=30s
+Unit=dby-watchdog.service
+
+[Install]
+WantedBy=timers.target

@@ -192,6 +192,6 @@ dby-selfcheck --full                     # 功能层是否可用
 
 | 仓库 | 关系 |
 |:--|:--|
-| `dby-w09-kernel` | 42 个内核补丁，本仓库的 `dby-rproc-start`、`dby-pci-rebind` 重启它们创建的设备 |
+| `dby-w09-kernel` | 46 个内核补丁，本仓库的 `dby-rproc-start`、`dby-pci-rebind` 重启它们创建的设备 |
 | `dby-w09-port` | 登记册，本仓库每个单元与路径在其中有编号、状态与 verify |
 | `snowpath` | HarmonyOS 侧安装器。其写入的账号载荷由 rootfs 侧的 `dby-firstboot` 读取并清零，该组件不在本仓库 |
